@@ -1,0 +1,1437 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>重生之赢在米国 - 文字冒险</title>
+</head>
+<body>
+    <script src="attributes.js"></script>
+    <script src="events.js"></script>
+    <script>
+        let EventData = null;
+        let AttrDefs = [];   // 从 attributes.js 加载的属性定义
+        let AttrById = {};   // id -> {key, name, hidden, initial, max}
+
+        function loadEvents() {
+            AttrDefs = ATTR_DATA;
+            EventData = EVENT_DATA;
+            AttrDefs.forEach(a => { AttrById[a.id] = a; });
+            console.log('属性定义已加载，共 ' + AttrDefs.length + ' 个属性');
+            console.log('事件数据已加载，共 ' + EventData.length + ' 个事件');
+            GameUI.init();
+        }
+
+        const GameState = {
+            hasSave: false,
+            currentEvent: null,
+            day: 1,
+            playerName: '',
+            health: 75,
+            maxHealth: 100,
+            eventHistory: [],
+            attrs: {}  // 所有属性值，按 key 存储，由 attributes.json 初始化
+        };
+
+        const GameUI = {
+            config: {
+                title: '重生之赢在米国',
+                subtitle: '自由女神天天见，星条旗炼万魂幡',
+                version: 'v0.1.0',
+                backgroundColor: '#1a1a2e'
+            },
+
+            // 应用 effect 到 GameState，effect 的 key 是属性 id
+            applyEffect(effect) {
+                if (!effect) return 0;
+                let healthChange = 0;
+                Object.keys(effect).forEach(id => {
+                    const attr = AttrById[id];
+                    if (!attr) return;
+                    const delta = effect[id];
+                    GameState.attrs[attr.key] = (GameState.attrs[attr.key] || 0) + delta;
+                    if (attr.key === 'health') {
+                        healthChange = delta;
+                        GameState.health = GameState.attrs.health;
+                        if (attr.max && GameState.health > attr.max) {
+                            GameState.health = attr.max;
+                            GameState.attrs.health = attr.max;
+                        }
+                        if (GameState.health < 0) {
+                            GameState.health = 0;
+                            GameState.attrs.health = 0;
+                        }
+                    }
+                });
+                return healthChange;
+            },
+
+            init() {
+                this.setBaseStyle();
+                this.showTitleScreen();
+            },
+
+            setBaseStyle() {
+                document.body.style.backgroundColor = this.config.backgroundColor;
+                document.body.style.color = '#e8e8e8';
+                document.body.style.fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+                document.body.style.margin = '0';
+                document.body.style.padding = '0';
+                document.body.style.minHeight = '100vh';
+                document.body.style.display = 'block';
+                document.body.style.overflow = 'hidden';
+            },
+
+            clearScreen() {
+                document.body.innerHTML = '';
+            },
+
+            showTitleScreen() {
+                document.body.innerHTML = '';
+
+                const wrapper = document.createElement('div');
+                wrapper.style.minHeight = '100vh';
+                wrapper.style.display = 'flex';
+                wrapper.style.flexDirection = 'column';
+
+                const contentArea = document.createElement('div');
+                contentArea.style.flex = '1';
+                contentArea.style.display = 'flex';
+                contentArea.style.flexDirection = 'column';
+                contentArea.style.justifyContent = 'center';
+                contentArea.style.alignItems = 'center';
+                contentArea.style.padding = '2rem';
+
+                const headerArea = document.createElement('div');
+                headerArea.style.textAlign = 'center';
+                headerArea.style.marginBottom = '4rem';
+
+                const title = document.createElement('h1');
+                title.textContent = this.config.title;
+                title.style.fontSize = '3rem';
+                title.style.fontWeight = '700';
+                title.style.marginBottom = '0.5rem';
+                title.style.textShadow = '0 0 20px rgba(255, 200, 100, 0.3)';
+                title.style.letterSpacing = '0.1em';
+
+                const subtitle = document.createElement('p');
+                subtitle.textContent = this.config.subtitle;
+                subtitle.style.fontSize = '1rem';
+                subtitle.style.color = '#888';
+                subtitle.style.letterSpacing = '0.2em';
+
+                headerArea.appendChild(title);
+                headerArea.appendChild(subtitle);
+
+                const menuArea = document.createElement('div');
+                menuArea.style.display = 'flex';
+                menuArea.style.flexDirection = 'column';
+                menuArea.style.gap = '1rem';
+                menuArea.style.alignItems = 'center';
+
+                const nameInput = document.createElement('input');
+                nameInput.type = 'text';
+                nameInput.placeholder = '请输入角色名字';
+                nameInput.style.padding = '0.75rem 1rem';
+                nameInput.style.fontSize = '1rem';
+                nameInput.style.border = '1px solid #444';
+                nameInput.style.borderRadius = '8px';
+                nameInput.style.background = 'transparent';
+                nameInput.style.color = '#e8e8e8';
+                nameInput.style.textAlign = 'center';
+                nameInput.style.width = '200px';
+                nameInput.style.outline = 'none';
+                nameInput.value = GameState.playerName;
+                nameInput.onfocus = () => {
+                    nameInput.style.borderColor = '#e94560';
+                };
+                nameInput.onblur = () => {
+                    nameInput.style.borderColor = '#444';
+                };
+
+                const startBtn = this.createButton('开始游戏', () => {
+                    const name = nameInput.value.trim();
+                    if (!name) {
+                        alert('请输入角色名字');
+                        return;
+                    }
+                    GameState.playerName = name;
+                    this.startGame();
+                });
+
+                const continueBtn = this.createButton('继续游戏', () => this.continueGame());
+                continueBtn.style.display = GameState.hasSave ? 'block' : 'none';
+
+                menuArea.appendChild(nameInput);
+                menuArea.appendChild(startBtn);
+                menuArea.appendChild(continueBtn);
+
+                contentArea.appendChild(headerArea);
+                contentArea.appendChild(menuArea);
+
+                const version = document.createElement('p');
+                version.textContent = this.config.version;
+                version.style.fontSize = '0.8rem';
+                version.style.color = '#555';
+                version.style.textAlign = 'center';
+                version.style.padding = '1rem';
+
+                wrapper.appendChild(contentArea);
+                wrapper.appendChild(version);
+
+                document.body.appendChild(wrapper);
+            },
+
+            createButton(text, onClick) {
+                const btn = document.createElement('button');
+                btn.textContent = text;
+                btn.style.padding = '1rem 3rem';
+                btn.style.fontSize = '1.2rem';
+                btn.style.border = 'none';
+                btn.style.borderRadius = '8px';
+                btn.style.cursor = 'pointer';
+                btn.style.background = 'linear-gradient(135deg, #e94560 0%, #c73e54 100%)';
+                btn.style.color = 'white';
+                btn.style.fontWeight = '500';
+                btn.style.boxShadow = '0 4px 15px rgba(233, 69, 96, 0.3)';
+                btn.style.transition = 'all 0.3s ease';
+                btn.style.display = 'block';
+                btn.style.margin = '0 auto';
+                btn.onmouseover = () => {
+                    btn.style.transform = 'translateY(-2px)';
+                    btn.style.boxShadow = '0 6px 20px rgba(233, 69, 96, 0.4)';
+                };
+                btn.onmouseout = () => {
+                    btn.style.transform = 'translateY(0)';
+                    btn.style.boxShadow = '0 4px 15px rgba(233, 69, 96, 0.3)';
+                };
+                btn.onclick = onClick;
+                return btn;
+            },
+
+            createSecondaryButton(text, onClick) {
+                const btn = document.createElement('button');
+                btn.textContent = text;
+                btn.style.padding = '0.75rem 1.5rem';
+                btn.style.fontSize = '0.9rem';
+                btn.style.border = '1px solid #444';
+                btn.style.borderRadius = '8px';
+                btn.style.cursor = 'pointer';
+                btn.style.background = 'transparent';
+                btn.style.color = '#888';
+                btn.style.transition = 'all 0.3s ease';
+                btn.onmouseover = () => {
+                    btn.style.borderColor = '#666';
+                    btn.style.color = '#aaa';
+                };
+                btn.onmouseout = () => {
+                    btn.style.borderColor = '#444';
+                    btn.style.color = '#888';
+                };
+                btn.onclick = onClick;
+                return btn;
+            },
+
+            startGame() {
+                GameState.day = 1;
+                GameState.health = 75;
+                GameState.currentEvent = this.getRandomEvent();
+                GameState.hasSave = true;
+                GameState.eventHistory = [];
+                // 从属性配置初始化所有属性
+                GameState.attrs = {};
+                AttrDefs.forEach(a => { GameState.attrs[a.key] = a.initial || 0; });
+                GameState.health = GameState.attrs.health || 75;
+                GameState.maxHealth = (AttrById[0] && AttrById[0].max) || 100;
+                this.showEventScreen();
+            },
+
+            continueGame() {
+                if (GameState.currentEvent) {
+                    this.showEventScreen();
+                } else {
+                    this.startGame();
+                }
+            },
+
+            showGMPanel() {
+                const overlay = document.createElement('div');
+                overlay.style.position = 'fixed';
+                overlay.style.top = '0';
+                overlay.style.left = '0';
+                overlay.style.width = '100vw';
+                overlay.style.height = '100vh';
+                overlay.style.background = 'rgba(0,0,0,0.7)';
+                overlay.style.display = 'flex';
+                overlay.style.justifyContent = 'center';
+                overlay.style.alignItems = 'center';
+                overlay.style.zIndex = '9999';
+                overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+
+                const panel = document.createElement('div');
+                panel.style.background = '#2a2a3e';
+                panel.style.border = '1px solid rgba(255,255,255,0.15)';
+                panel.style.borderRadius = '12px';
+                panel.style.padding = '1.5rem';
+                panel.style.minWidth = '260px';
+                panel.style.maxWidth = '320px';
+
+                const title = document.createElement('div');
+                title.textContent = 'GM - 隐藏属性';
+                title.style.fontSize = '0.9rem';
+                title.style.color = '#f0c040';
+                title.style.fontWeight = 'bold';
+                title.style.marginBottom = '1rem';
+                title.style.textAlign = 'center';
+                panel.appendChild(title);
+
+                AttrDefs.filter(a => a.hidden).forEach(a => {
+                    const row = document.createElement('div');
+                    row.style.display = 'flex';
+                    row.style.justifyContent = 'space-between';
+                    row.style.padding = '0.35rem 0';
+                    row.style.borderBottom = '1px solid rgba(255,255,255,0.06)';
+
+                    const label = document.createElement('span');
+                    label.textContent = a.name;
+                    label.style.color = '#aaa';
+                    label.style.fontSize = '0.85rem';
+
+                    const val = GameState.attrs[a.key] || 0;
+                    const value = document.createElement('span');
+                    value.textContent = val;
+                    value.style.color = val > 0 ? '#6c6' : val < 0 ? '#c66' : '#888';
+                    value.style.fontSize = '0.85rem';
+                    value.style.fontWeight = 'bold';
+
+                    row.appendChild(label);
+                    row.appendChild(value);
+                    panel.appendChild(row);
+                });
+
+                const gmDivider = document.createElement('div');
+                gmDivider.style.borderTop = '1px solid rgba(255,255,255,0.1)';
+                gmDivider.style.marginTop = '1rem';
+                gmDivider.style.paddingTop = '0.8rem';
+                const gmLabel = document.createElement('div');
+                gmLabel.textContent = '快捷触发';
+                gmLabel.style.fontSize = '0.8rem';
+                gmLabel.style.color = '#888';
+                gmLabel.style.marginBottom = '0.5rem';
+                gmLabel.style.textAlign = 'center';
+                gmDivider.appendChild(gmLabel);
+
+                const btnRow = document.createElement('div');
+                btnRow.style.display = 'flex';
+                btnRow.style.gap = '0.5rem';
+
+                const gmDeathBtn = document.createElement('button');
+                gmDeathBtn.textContent = '触发死亡结局';
+                gmDeathBtn.style.flex = '1';
+                gmDeathBtn.style.padding = '0.4rem';
+                gmDeathBtn.style.border = '1px solid #e94560';
+                gmDeathBtn.style.borderRadius = '6px';
+                gmDeathBtn.style.background = 'rgba(233,69,96,0.15)';
+                gmDeathBtn.style.color = '#e94560';
+                gmDeathBtn.style.cursor = 'pointer';
+                gmDeathBtn.style.fontSize = '0.8rem';
+                gmDeathBtn.onclick = () => { overlay.remove(); GameState.health = 0; GameState.attrs.health = 0; GameUI.showDeathScreen(); };
+
+                const gmSurviveBtn = document.createElement('button');
+                gmSurviveBtn.textContent = '触发存活结局';
+                gmSurviveBtn.style.flex = '1';
+                gmSurviveBtn.style.padding = '0.4rem';
+                gmSurviveBtn.style.border = '1px solid #f0c040';
+                gmSurviveBtn.style.borderRadius = '6px';
+                gmSurviveBtn.style.background = 'rgba(240,192,64,0.15)';
+                gmSurviveBtn.style.color = '#f0c040';
+                gmSurviveBtn.style.cursor = 'pointer';
+                gmSurviveBtn.style.fontSize = '0.8rem';
+                gmSurviveBtn.onclick = () => { overlay.remove(); GameState.day = 100; GameUI.showSurvivalScreen(); };
+
+                btnRow.appendChild(gmDeathBtn);
+                btnRow.appendChild(gmSurviveBtn);
+                gmDivider.appendChild(btnRow);
+                panel.appendChild(gmDivider);
+
+                const closeBtn = document.createElement('button');
+                closeBtn.textContent = '关闭';
+                closeBtn.style.marginTop = '1rem';
+                closeBtn.style.width = '100%';
+                closeBtn.style.padding = '0.4rem';
+                closeBtn.style.border = '1px solid #444';
+                closeBtn.style.borderRadius = '6px';
+                closeBtn.style.background = 'transparent';
+                closeBtn.style.color = '#e8e8e8';
+                closeBtn.style.cursor = 'pointer';
+                closeBtn.style.fontSize = '0.85rem';
+                closeBtn.onclick = () => overlay.remove();
+                panel.appendChild(closeBtn);
+
+                overlay.appendChild(panel);
+                document.body.appendChild(overlay);
+            },
+
+            showRecordDetail(record) {
+                const overlay = document.createElement('div');
+                overlay.style.position = 'fixed';
+                overlay.style.top = '0';
+                overlay.style.left = '0';
+                overlay.style.width = '100vw';
+                overlay.style.height = '100vh';
+                overlay.style.background = 'rgba(0,0,0,0.7)';
+                overlay.style.display = 'flex';
+                overlay.style.justifyContent = 'center';
+                overlay.style.alignItems = 'center';
+                overlay.style.zIndex = '9999';
+                overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+
+                const panel = document.createElement('div');
+                panel.style.background = '#2a2a3e';
+                panel.style.border = '1px solid rgba(255,255,255,0.15)';
+                panel.style.borderRadius = '12px';
+                panel.style.padding = '1.5rem';
+                panel.style.minWidth = '260px';
+                panel.style.maxWidth = '320px';
+
+                const dayTitle = document.createElement('div');
+                dayTitle.textContent = '第 ' + record.day + ' 天' + (record.eventTitle ? ' — ' + record.eventTitle : '');
+                dayTitle.style.fontSize = '0.9rem';
+                dayTitle.style.color = '#e8e8e8';
+                dayTitle.style.fontWeight = 'bold';
+                dayTitle.style.marginBottom = '1rem';
+                panel.appendChild(dayTitle);
+
+                const eventLabel = document.createElement('div');
+                eventLabel.textContent = '事件';
+                eventLabel.style.fontSize = '0.7rem';
+                eventLabel.style.color = '#666';
+                eventLabel.style.marginBottom = '0.3rem';
+                panel.appendChild(eventLabel);
+
+                const eventText = document.createElement('div');
+                eventText.textContent = record.eventContent;
+                eventText.style.fontSize = '0.85rem';
+                eventText.style.color = '#ccc';
+                eventText.style.lineHeight = '1.5';
+                eventText.style.marginBottom = '0.8rem';
+                panel.appendChild(eventText);
+
+                if (record.selectedOption) {
+                    const optLabel = document.createElement('div');
+                    optLabel.textContent = '选择';
+                    optLabel.style.fontSize = '0.7rem';
+                    optLabel.style.color = '#666';
+                    optLabel.style.marginBottom = '0.3rem';
+                    panel.appendChild(optLabel);
+
+                    const optText = document.createElement('div');
+                    optText.textContent = record.selectedOption;
+                    optText.style.fontSize = '0.85rem';
+                    optText.style.color = '#aac';
+                    optText.style.marginBottom = '0.8rem';
+                    panel.appendChild(optText);
+                }
+
+                const resLabel = document.createElement('div');
+                resLabel.textContent = '结果';
+                resLabel.style.fontSize = '0.7rem';
+                resLabel.style.color = '#666';
+                resLabel.style.marginBottom = '0.3rem';
+                panel.appendChild(resLabel);
+
+                const resText = document.createElement('div');
+                resText.textContent = record.result;
+                resText.style.fontSize = '0.85rem';
+                resText.style.color = '#e8e8e8';
+                resText.style.lineHeight = '1.5';
+                resText.style.marginBottom = '0.8rem';
+                panel.appendChild(resText);
+
+                if (record.healthChange !== undefined && record.healthChange !== 0) {
+                    const hpTag = document.createElement('div');
+                    const positive = record.healthChange > 0;
+                    hpTag.innerHTML = '❤️ 生命 ' + (positive ? '+' : '') + record.healthChange;
+                    hpTag.style.fontSize = '0.8rem';
+                    hpTag.style.color = positive ? '#6c6' : '#c66';
+                    hpTag.style.padding = '0.25rem 0.5rem';
+                    hpTag.style.background = positive ? 'rgba(102,204,102,0.1)' : 'rgba(204,102,102,0.1)';
+                    hpTag.style.borderRadius = '4px';
+                    hpTag.style.display = 'inline-block';
+                    panel.appendChild(hpTag);
+                }
+
+                overlay.appendChild(panel);
+                document.body.appendChild(overlay);
+            },
+
+            buildHistoryRecords(historySection) {
+                const len = GameState.eventHistory.length;
+                GameState.eventHistory.forEach((record, index) => {
+                    const recordDiv = document.createElement('div');
+                    recordDiv.style.padding = '0.2rem 0.35rem';
+                    recordDiv.style.marginBottom = '0.2rem';
+                    recordDiv.style.backgroundColor = 'rgba(255,255,255,0.05)';
+                    recordDiv.style.borderRadius = '4px';
+                    recordDiv.style.fontSize = '0.75rem';
+                    recordDiv.style.display = 'flex';
+                    recordDiv.style.justifyContent = 'space-between';
+                    recordDiv.style.alignItems = 'center';
+                    recordDiv.style.cursor = 'pointer';
+                    recordDiv.onclick = () => this.showRecordDetail(record);
+
+                    // 最新一条淡入
+                    const isNewest = index === len - 1;
+                    if (isNewest) {
+                        recordDiv.style.opacity = '0';
+                        recordDiv.style.transition = 'opacity 0.3s ease';
+                        setTimeout(() => { recordDiv.style.opacity = '1'; }, 20);
+                    }
+
+                    const leftContent = document.createElement('div');
+                    leftContent.style.flex = '1';
+                    leftContent.style.overflow = 'hidden';
+
+                    const dayLabel = document.createElement('span');
+                    dayLabel.textContent = record.day + '天';
+                    dayLabel.style.color = '#666';
+                    dayLabel.style.marginRight = '0.3rem';
+                    dayLabel.style.whiteSpace = 'nowrap';
+
+                    const eventContent = document.createElement('span');
+                    eventContent.textContent = record.eventContent;
+                    eventContent.style.color = '#aaa';
+                    eventContent.style.whiteSpace = 'nowrap';
+                    eventContent.style.overflow = 'hidden';
+                    eventContent.style.textOverflow = 'ellipsis';
+
+                    leftContent.appendChild(dayLabel);
+                    leftContent.appendChild(eventContent);
+
+                    if (record.selectedOption) {
+                        const optionText = document.createElement('div');
+                        optionText.textContent = '→ ' + record.selectedOption;
+                        optionText.style.color = '#777';
+                        optionText.style.fontSize = '0.7rem';
+                        leftContent.appendChild(optionText);
+                    }
+
+                    const rightContent = document.createElement('div');
+                    rightContent.style.display = 'flex';
+                    rightContent.style.alignItems = 'center';
+                    rightContent.style.marginLeft = '0.3rem';
+                    rightContent.style.gap = '0.2rem';
+
+                    if (record.healthChange !== undefined && record.healthChange !== 0) {
+                        const healthIcon = document.createElement('span');
+                        healthIcon.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#888" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>';
+                        healthIcon.style.display = 'flex';
+                        healthIcon.style.alignItems = 'center';
+                        rightContent.appendChild(healthIcon);
+
+                        const healthText = document.createElement('span');
+                        healthText.textContent = record.healthChange > 0 ? '+' + record.healthChange : record.healthChange;
+                        healthText.style.color = record.healthChange > 0 ? '#6c6' : '#c66';
+                        healthText.style.fontSize = '0.7rem';
+                        rightContent.appendChild(healthText);
+                    }
+
+                    recordDiv.appendChild(leftContent);
+                    recordDiv.appendChild(rightContent);
+
+                    historySection.appendChild(recordDiv);
+                });
+
+                setTimeout(() => {
+                    if (historySection.children.length > 1) {
+                        historySection.scrollTop = historySection.scrollHeight;
+                    }
+                }, 0);
+            },
+
+            showEventScreen() {
+                this.clearScreen();
+                this.setBaseStyle();
+                
+                const container = document.createElement('div');
+                container.style.maxWidth = '500px';
+                container.style.margin = '0 auto';
+                container.style.padding = '0.75rem';
+                container.style.paddingBottom = '0';
+                container.style.height = '100vh';
+                container.style.overflow = 'hidden';
+                container.style.display = 'flex';
+                container.style.flexDirection = 'column';
+
+                const topBar = document.createElement('div');
+                topBar.style.display = 'flex';
+                topBar.style.justifyContent = 'space-between';
+                topBar.style.alignItems = 'flex-start';
+                topBar.style.marginBottom = '0.5rem';
+
+                const leftInfo = document.createElement('div');
+                leftInfo.style.display = 'flex';
+                leftInfo.style.flexDirection = 'column';
+                leftInfo.style.gap = '0.25rem';
+
+                const playerName = document.createElement('span');
+                playerName.textContent = GameState.playerName;
+                playerName.style.color = '#e8e8e8';
+                playerName.style.fontSize = '0.9rem';
+                playerName.style.fontWeight = 'bold';
+
+                const dayInfo = document.createElement('span');
+                dayInfo.textContent = '天数：' + GameState.day;
+                dayInfo.style.color = '#aaa';
+                dayInfo.style.fontSize = '0.8rem';
+
+                const healthInfo = document.createElement('div');
+                healthInfo.style.display = 'flex';
+                healthInfo.style.alignItems = 'center';
+                healthInfo.style.gap = '0.5rem';
+                healthInfo.style.marginTop = '0.25rem';
+
+                const healthLabel = document.createElement('span');
+                healthLabel.textContent = GameState.health + '/' + GameState.maxHealth;
+                healthLabel.style.color = '#e8e8e8';
+                healthLabel.style.fontSize = '0.85rem';
+                healthLabel.style.fontWeight = 'bold';
+                healthLabel.style.textShadow = '1px 1px 2px #000, 0 0 5px rgba(0,0,0,0.8)';
+                healthLabel.style.marginBottom = '2px';
+                healthLabel.style.display = 'block';
+
+                const healthBarBg = document.createElement('div');
+                healthBarBg.style.width = '80px';
+                healthBarBg.style.height = '8px';
+                healthBarBg.style.backgroundColor = '#333';
+                healthBarBg.style.borderRadius = '4px';
+                healthBarBg.style.overflow = 'hidden';
+
+                const healthPercent = GameState.health / GameState.maxHealth;
+                const hue = Math.max(0, Math.min(120, healthPercent * 120));
+                const healthBarFill = document.createElement('div');
+                healthBarFill.style.width = (healthPercent * 100) + '%';
+                healthBarFill.style.height = '100%';
+                healthBarFill.style.background = 'hsl(' + hue + ', 100%, 50%)';
+                healthBarFill.style.borderRadius = '4px';
+
+                healthBarBg.appendChild(healthBarFill);
+                
+                const healthIcon = document.createElement('span');
+                healthIcon.innerHTML = '❤️';
+                healthIcon.style.fontSize = '0.7rem';
+                healthIcon.style.marginRight = '3px';
+
+                const healthTextLabel = document.createElement('span');
+                healthTextLabel.textContent = '生命';
+                healthTextLabel.style.fontSize = '0.7rem';
+                healthTextLabel.style.color = '#e8e8e8';
+                healthTextLabel.style.marginRight = '3px';
+
+                healthInfo.appendChild(healthIcon);
+                healthInfo.appendChild(healthTextLabel);
+                healthInfo.appendChild(healthLabel);
+                healthInfo.appendChild(healthBarBg);
+
+                leftInfo.appendChild(playerName);
+                leftInfo.appendChild(dayInfo);
+                leftInfo.appendChild(healthInfo);
+
+                const rightButtons = document.createElement('div');
+                rightButtons.style.display = 'flex';
+                rightButtons.style.gap = '0.5rem';
+
+                const homeIcon = document.createElement('div');
+                homeIcon.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#aaa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>';
+                homeIcon.style.cursor = 'pointer';
+                homeIcon.style.padding = '0.25rem';
+                homeIcon.onclick = () => this.showTitleScreen();
+
+                const restartIcon = document.createElement('div');
+                restartIcon.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#aaa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>';
+                restartIcon.style.cursor = 'pointer';
+                restartIcon.style.padding = '0.25rem';
+                restartIcon.onclick = () => {
+                    if (confirm('确定要重新开始吗？当前进度将会丢失。')) {
+                        this.startGame();
+                    }
+                };
+
+                rightButtons.appendChild(homeIcon);
+                rightButtons.appendChild(restartIcon);
+
+                const gmBtn = document.createElement('div');
+                gmBtn.textContent = 'GM';
+                gmBtn.style.cursor = 'pointer';
+                gmBtn.style.padding = '0.15rem 0.4rem';
+                gmBtn.style.fontSize = '0.7rem';
+                gmBtn.style.color = '#f0c040';
+                gmBtn.style.border = '1px solid #f0c040';
+                gmBtn.style.borderRadius = '4px';
+                gmBtn.style.lineHeight = '1.2';
+                gmBtn.style.userSelect = 'none';
+                gmBtn.onclick = () => this.showGMPanel();
+                rightButtons.appendChild(gmBtn);
+
+                topBar.appendChild(leftInfo);
+                topBar.appendChild(rightButtons);
+
+                const historySection = document.createElement('div');
+                historySection.id = 'historySection';
+                historySection.style.marginBottom = '0.5rem';
+                historySection.style.height = '240px';
+                historySection.style.flexShrink = '0';
+                historySection.style.overflowY = 'auto';
+                historySection.style.scrollbarWidth = 'none';
+                historySection.style.msOverflowStyle = 'none';
+                historySection.style.opacity = '1';
+                historySection.style.transition = 'opacity 0.3s ease';
+
+                let scrollbarTimeout;
+                const hideScrollbar = () => {
+                    clearTimeout(scrollbarTimeout);
+                    scrollbarTimeout = setTimeout(() => {
+                        historySection.style.scrollbarWidth = 'none';
+                        historySection.style.msOverflowStyle = 'none';
+                        historySection.style.opacity = '0.7';
+                    }, 2000);
+                };
+
+                historySection.addEventListener('mouseenter', () => {
+                    historySection.style.scrollbarWidth = 'auto';
+                    historySection.style.msOverflowStyle = 'auto';
+                    historySection.style.opacity = '1';
+                    clearTimeout(scrollbarTimeout);
+                });
+                historySection.addEventListener('mouseleave', hideScrollbar);
+                historySection.addEventListener('scroll', hideScrollbar);
+                setTimeout(hideScrollbar, 2000);
+
+                historySection.style.scrollBehavior = 'smooth';
+
+                this.buildHistoryRecords(historySection);
+
+                const eventSection = document.createElement('div');
+                eventSection.style.flex = '1';
+                eventSection.style.display = 'flex';
+                eventSection.style.flexDirection = 'column';
+                eventSection.style.justifyContent = 'flex-start';
+                eventSection.style.alignItems = 'stretch';
+                eventSection.style.paddingTop = '30px';
+                eventSection.style.paddingBottom = '0';
+
+                const event = GameState.currentEvent;
+
+                const contentBox = document.createElement('div');
+                contentBox.style.background = 'rgba(255, 255, 255, 0.05)';
+                contentBox.style.border = '1px solid rgba(255, 255, 255, 0.1)';
+                contentBox.style.borderRadius = '8px';
+                contentBox.style.padding = '1.2rem 1rem';
+                contentBox.style.marginBottom = '1.5rem';
+                contentBox.style.width = '100%';
+                contentBox.style.boxSizing = 'border-box';
+                contentBox.style.minHeight = '9.2rem';
+                contentBox.style.overflow = 'hidden';
+                contentBox.style.display = 'flex';
+                contentBox.style.flexDirection = 'column';
+
+                contentBox.style.textAlign = 'center';
+
+                const eventTitle = document.createElement('div');
+                eventTitle.textContent = '事件';
+                eventTitle.style.fontSize = '0.75rem';
+                eventTitle.style.color = '#666';
+                eventTitle.style.marginBottom = '0.6rem';
+                eventTitle.style.letterSpacing = '0.05rem';
+                eventTitle.style.flexShrink = '0';
+
+                const contentInner = document.createElement('div');
+                contentInner.style.flex = '1';
+                contentInner.style.display = 'flex';
+                contentInner.style.alignItems = 'center';
+                contentInner.style.justifyContent = 'center';
+
+                const content = document.createElement('p');
+                content.textContent = event.content.replace(/{name}/g, GameState.playerName);
+                content.style.fontSize = '1rem';
+                content.style.lineHeight = '1.6';
+                content.style.color = '#ccc';
+                content.style.margin = '0';
+
+                contentInner.appendChild(content);
+                contentBox.appendChild(eventTitle);
+                contentBox.appendChild(contentInner);
+                eventSection.appendChild(contentBox);
+
+                const bottomSection = document.createElement('div');
+                bottomSection.style.display = 'flex';
+                bottomSection.style.flexDirection = 'column';
+                bottomSection.style.alignItems = 'center';
+                bottomSection.style.gap = '0.5rem';
+                bottomSection.style.marginTop = '0';
+                bottomSection.style.marginBottom = '2.5rem';
+                bottomSection.style.paddingBottom = '0';
+                bottomSection.style.flexShrink = '0';
+
+                if (event.type == 2 && event.options && event.options.length > 0) {
+                    const displayOptions = event.options.slice(0, 3);
+                    displayOptions.forEach(option => {
+                        const btn = document.createElement('button');
+                        btn.textContent = option.text;
+                        btn.style.padding = '0.5rem 1.5rem';
+                        btn.style.fontSize = '0.9rem';
+                        btn.style.border = '1px solid #444';
+                        btn.style.borderRadius = '8px';
+                        btn.style.background = 'transparent';
+                        btn.style.color = '#e8e8e8';
+                        btn.style.cursor = 'pointer';
+                        btn.style.minWidth = '150px';
+                        btn.style.marginBottom = '5px';
+                        btn.onmouseover = () => {
+                            btn.style.borderColor = '#666';
+                            btn.style.background = 'rgba(255,255,255,0.1)';
+                        };
+                        btn.onmouseout = () => {
+                            btn.style.borderColor = '#444';
+                            btn.style.background = 'transparent';
+                        };
+                        btn.onclick = () => {
+                            const result = this.getRandomResult(option.results);
+                            this.handleResult(result, option.text);
+                        };
+                        bottomSection.appendChild(btn);
+                    });
+                } else {
+                    const confirmBtn = document.createElement('button');
+                    confirmBtn.textContent = '确定';
+                    confirmBtn.style.padding = '0.5rem 2rem';
+                    confirmBtn.style.fontSize = '0.95rem';
+                    confirmBtn.style.border = 'none';
+                    confirmBtn.style.borderRadius = '8px';
+                    confirmBtn.style.cursor = 'pointer';
+                    confirmBtn.style.background = 'linear-gradient(135deg, #666 0%, #444 100%)';
+                    confirmBtn.style.color = 'white';
+                    confirmBtn.style.fontWeight = '500';
+                    confirmBtn.style.marginBottom = '5px';
+                    confirmBtn.onclick = () => {
+                        const result = this.getRandomResult(event.results);
+                        this.handleResult(result, null);
+                    };
+                    bottomSection.appendChild(confirmBtn);
+                }
+
+                container.appendChild(topBar);
+                container.appendChild(historySection);
+                container.appendChild(eventSection);
+                container.appendChild(bottomSection);
+
+                document.body.appendChild(container);
+            },
+
+            handleResult(result, selectedOption) {
+                const healthChange = this.applyEffect(result.effect);
+
+                // 暂存记录，点"继续"进入下一天时才写入历史
+                GameState._pendingRecord = {
+                    day: GameState.day,
+                    eventTitle: GameState.currentEvent.title || '',
+                    eventContent: GameState.currentEvent.content.replace(/{name}/g, GameState.playerName),
+                    selectedOption: selectedOption,
+                    result: result.text.replace(/{name}/g, GameState.playerName),
+                    healthChange: healthChange
+                };
+
+                this.showResultScreen(result);
+            },
+
+            showResultScreen(result) {
+                this.clearScreen();
+                this.setBaseStyle();
+                
+                const container = document.createElement('div');
+                container.style.maxWidth = '500px';
+                container.style.margin = '0 auto';
+                container.style.padding = '0.75rem';
+                container.style.paddingBottom = '0';
+                container.style.height = '100vh';
+                container.style.overflow = 'hidden';
+                container.style.display = 'flex';
+                container.style.flexDirection = 'column';
+
+                const topBar = document.createElement('div');
+                topBar.style.display = 'flex';
+                topBar.style.justifyContent = 'space-between';
+                topBar.style.alignItems = 'flex-start';
+                topBar.style.marginBottom = '0.5rem';
+
+                const leftInfo = document.createElement('div');
+                leftInfo.style.display = 'flex';
+                leftInfo.style.flexDirection = 'column';
+                leftInfo.style.gap = '0.25rem';
+
+                const playerName = document.createElement('span');
+                playerName.textContent = GameState.playerName;
+                playerName.style.color = '#e8e8e8';
+                playerName.style.fontSize = '0.9rem';
+                playerName.style.fontWeight = 'bold';
+
+                const dayInfo = document.createElement('span');
+                dayInfo.textContent = '天数：' + GameState.day;
+                dayInfo.style.color = '#aaa';
+                dayInfo.style.fontSize = '0.8rem';
+
+                const healthInfo = document.createElement('div');
+                healthInfo.style.display = 'flex';
+                healthInfo.style.alignItems = 'center';
+                healthInfo.style.gap = '0.5rem';
+                healthInfo.style.marginTop = '0.25rem';
+
+                const healthLabel = document.createElement('span');
+                healthLabel.textContent = GameState.health + '/' + GameState.maxHealth;
+                healthLabel.style.color = '#e8e8e8';
+                healthLabel.style.fontSize = '0.85rem';
+                healthLabel.style.fontWeight = 'bold';
+                healthLabel.style.textShadow = '1px 1px 2px #000, 0 0 5px rgba(0,0,0,0.8)';
+                healthLabel.style.marginBottom = '2px';
+                healthLabel.style.display = 'block';
+
+                const healthBarBg = document.createElement('div');
+                healthBarBg.style.width = '80px';
+                healthBarBg.style.height = '8px';
+                healthBarBg.style.backgroundColor = '#333';
+                healthBarBg.style.borderRadius = '4px';
+                healthBarBg.style.overflow = 'hidden';
+
+                const healthPercent = GameState.health / GameState.maxHealth;
+                const hue = Math.max(0, Math.min(120, healthPercent * 120));
+                const healthBarFill = document.createElement('div');
+                healthBarFill.style.width = (healthPercent * 100) + '%';
+                healthBarFill.style.height = '100%';
+                healthBarFill.style.background = 'hsl(' + hue + ', 100%, 50%)';
+                healthBarFill.style.borderRadius = '4px';
+
+                healthBarBg.appendChild(healthBarFill);
+                
+                const healthIcon = document.createElement('span');
+                healthIcon.innerHTML = '❤️';
+                healthIcon.style.fontSize = '0.7rem';
+                healthIcon.style.marginRight = '3px';
+
+                const healthTextLabel = document.createElement('span');
+                healthTextLabel.textContent = '生命';
+                healthTextLabel.style.fontSize = '0.7rem';
+                healthTextLabel.style.color = '#e8e8e8';
+                healthTextLabel.style.marginRight = '3px';
+
+                healthInfo.appendChild(healthIcon);
+                healthInfo.appendChild(healthTextLabel);
+                healthInfo.appendChild(healthLabel);
+                healthInfo.appendChild(healthBarBg);
+
+                leftInfo.appendChild(playerName);
+                leftInfo.appendChild(dayInfo);
+                leftInfo.appendChild(healthInfo);
+
+                const rightButtons = document.createElement('div');
+                rightButtons.style.display = 'flex';
+                rightButtons.style.gap = '0.5rem';
+
+                const homeIcon = document.createElement('div');
+                homeIcon.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#aaa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>';
+                homeIcon.style.cursor = 'pointer';
+                homeIcon.style.padding = '0.25rem';
+                homeIcon.onclick = () => this.showTitleScreen();
+
+                const restartIcon = document.createElement('div');
+                restartIcon.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#aaa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>';
+                restartIcon.style.cursor = 'pointer';
+                restartIcon.style.padding = '0.25rem';
+                restartIcon.onclick = () => {
+                    if (confirm('确定要重新开始吗？当前进度将会丢失。')) {
+                        this.startGame();
+                    }
+                };
+
+                rightButtons.appendChild(homeIcon);
+                rightButtons.appendChild(restartIcon);
+
+                const gmBtn = document.createElement('div');
+                gmBtn.textContent = 'GM';
+                gmBtn.style.cursor = 'pointer';
+                gmBtn.style.padding = '0.15rem 0.4rem';
+                gmBtn.style.fontSize = '0.7rem';
+                gmBtn.style.color = '#f0c040';
+                gmBtn.style.border = '1px solid #f0c040';
+                gmBtn.style.borderRadius = '4px';
+                gmBtn.style.lineHeight = '1.2';
+                gmBtn.style.userSelect = 'none';
+                gmBtn.onclick = () => this.showGMPanel();
+                rightButtons.appendChild(gmBtn);
+
+                topBar.appendChild(leftInfo);
+                topBar.appendChild(rightButtons);
+
+                const historySection = document.createElement('div');
+                historySection.id = 'historySection';
+                historySection.style.marginBottom = '0.75rem';
+                historySection.style.height = '240px';
+                historySection.style.flexShrink = '0';
+                historySection.style.overflowY = 'auto';
+                historySection.style.scrollbarWidth = 'none';
+                historySection.style.msOverflowStyle = 'none';
+                historySection.style.opacity = '1';
+                historySection.style.transition = 'opacity 0.3s ease';
+
+                let scrollbarTimeout;
+                const hideScrollbar = () => {
+                    clearTimeout(scrollbarTimeout);
+                    scrollbarTimeout = setTimeout(() => {
+                        historySection.style.scrollbarWidth = 'none';
+                        historySection.style.msOverflowStyle = 'none';
+                        historySection.style.opacity = '0.7';
+                    }, 2000);
+                };
+
+                historySection.addEventListener('mouseenter', () => {
+                    historySection.style.scrollbarWidth = 'auto';
+                    historySection.style.msOverflowStyle = 'auto';
+                    historySection.style.opacity = '1';
+                    clearTimeout(scrollbarTimeout);
+                });
+                historySection.addEventListener('mouseleave', hideScrollbar);
+                historySection.addEventListener('scroll', hideScrollbar);
+                setTimeout(hideScrollbar, 2000);
+
+                historySection.style.scrollBehavior = 'smooth';
+
+                this.buildHistoryRecords(historySection);
+
+                const eventSection = document.createElement('div');
+                eventSection.style.flex = '1';
+                eventSection.style.display = 'flex';
+                eventSection.style.flexDirection = 'column';
+                eventSection.style.justifyContent = 'flex-start';
+                eventSection.style.alignItems = 'stretch';
+                eventSection.style.paddingTop = '30px';
+                eventSection.style.paddingBottom = '0';
+
+                const resultBox = document.createElement('div');
+                resultBox.style.background = 'rgba(255, 200, 100, 0.06)';
+                resultBox.style.border = '1px solid rgba(255, 200, 100, 0.12)';
+                resultBox.style.borderLeft = '3px solid rgba(255, 200, 100, 0.3)';
+                resultBox.style.borderRadius = '8px';
+                resultBox.style.padding = '1.2rem 1rem';
+                resultBox.style.marginBottom = '1rem';
+                resultBox.style.textAlign = 'center';
+                resultBox.style.width = '100%';
+                resultBox.style.boxSizing = 'border-box';
+                resultBox.style.minHeight = '9.2rem';
+                resultBox.style.overflow = 'hidden';
+                resultBox.style.display = 'flex';
+                resultBox.style.flexDirection = 'column';
+
+                const resultTitle = document.createElement('div');
+                resultTitle.textContent = '结果';
+                resultTitle.style.fontSize = '0.75rem';
+                resultTitle.style.color = '#b89a5a';
+                resultTitle.style.marginBottom = '0.6rem';
+                resultTitle.style.letterSpacing = '0.05rem';
+                resultTitle.style.flexShrink = '0';
+
+                const resultInner = document.createElement('div');
+                resultInner.style.flex = '1';
+                resultInner.style.display = 'flex';
+                resultInner.style.flexDirection = 'column';
+                resultInner.style.alignItems = 'center';
+                resultInner.style.justifyContent = 'center';
+
+                const resultText = document.createElement('p');
+                resultText.textContent = result.text.replace(/{name}/g, GameState.playerName);
+                resultText.style.fontSize = '1rem';
+                resultText.style.lineHeight = '1.6';
+                resultText.style.color = '#e8e8e8';
+                resultText.style.marginBottom = '0';
+
+                resultInner.appendChild(resultText);
+
+                if (result.effect && result.effect['0'] !== undefined) {
+                    const healthChange = result.effect['0'];
+                    const healthInfo = document.createElement('div');
+                    const changeText = healthChange >= 0 ? '+' + healthChange : '' + healthChange;
+                    healthInfo.textContent = '生命 ' + changeText;
+                    healthInfo.style.fontSize = '0.85rem';
+                    healthInfo.style.color = healthChange >= 0 ? '#6c6' : '#c66';
+                    healthInfo.style.marginTop = '0.6rem';
+                    healthInfo.style.padding = '0.3rem 0.6rem';
+                    healthInfo.style.background = healthChange >= 0 ? 'rgba(102,204,102,0.1)' : 'rgba(204,102,102,0.1)';
+                    healthInfo.style.borderRadius = '4px';
+                    healthInfo.style.display = 'inline-block';
+                    resultInner.appendChild(healthInfo);
+                }
+
+                resultBox.appendChild(resultTitle);
+                resultBox.appendChild(resultInner);
+
+                eventSection.appendChild(resultBox);
+
+                const bottomSection = document.createElement('div');
+                bottomSection.style.display = 'flex';
+                bottomSection.style.flexDirection = 'column';
+                bottomSection.style.alignItems = 'center';
+                bottomSection.style.gap = '0.5rem';
+                bottomSection.style.marginTop = '0';
+                bottomSection.style.marginBottom = '2.5rem';
+                bottomSection.style.paddingBottom = '0';
+                bottomSection.style.flexShrink = '0';
+
+                if (GameState.health <= 0) {
+                    this.showDeathScreen();
+                    return;
+                }
+
+                const continueBtn = document.createElement('button');
+                continueBtn.textContent = '继续';
+                continueBtn.style.padding = '0.5rem 2rem';
+                continueBtn.style.fontSize = '0.95rem';
+                continueBtn.style.border = 'none';
+                continueBtn.style.borderRadius = '8px';
+                continueBtn.style.cursor = 'pointer';
+                continueBtn.style.background = 'linear-gradient(135deg, #666 0%, #444 100%)';
+                continueBtn.style.color = 'white';
+                continueBtn.style.fontWeight = '500';
+                continueBtn.style.marginBottom = '5px';
+                continueBtn.onclick = () => {
+                    if (GameState._pendingRecord) {
+                        GameState.eventHistory.push(GameState._pendingRecord);
+                        GameState._pendingRecord = null;
+                    }
+                    GameState.day += 1;
+                    if (GameState.day > 100) {
+                        this.showSurvivalScreen();
+                        return;
+                    }
+                    GameState.currentEvent = this.getRandomEvent();
+                    this.showEventScreen();
+                };
+
+                bottomSection.appendChild(continueBtn);
+
+                container.appendChild(topBar);
+                container.appendChild(historySection);
+                container.appendChild(eventSection);
+                container.appendChild(bottomSection);
+
+                document.body.appendChild(container);
+            },
+
+            renderToolbar() {},
+
+            renderEventContent() {
+                const container = document.createElement('div');
+                container.style.flex = '1';
+                container.style.display = 'flex';
+                container.style.flexDirection = 'column';
+                container.style.justifyContent = 'center';
+                container.style.padding = '2rem';
+                container.style.maxWidth = '500px';
+                container.style.width = '100%';
+                container.style.margin = '0 auto';
+
+                const event = GameState.currentEvent;
+
+                const contentWrapper = document.createElement('div');
+                contentWrapper.style.textAlign = 'center';
+
+                const title = document.createElement('h2');
+                title.textContent = event.title;
+                title.style.fontSize = '1.5rem';
+                title.style.marginBottom = '1rem';
+                title.style.color = '#fff';
+
+                const content = document.createElement('p');
+                content.textContent = event.content.replace(/{name}/g, GameState.playerName);
+                content.style.fontSize = '1rem';
+                content.style.lineHeight = '1.6';
+                content.style.color = '#ccc';
+                content.style.marginBottom = '2rem';
+
+                contentWrapper.appendChild(title);
+                contentWrapper.appendChild(content);
+
+                container.appendChild(contentWrapper);
+
+                if (event.type == 2 && event.options && event.options.length > 0) {
+                    this.renderOptions(container, event);
+                } else {
+                    this.renderConfirmButton(container, event);
+                }
+
+                document.body.appendChild(container);
+            },
+
+            renderConfirmButton(container, event) {
+                const btn = document.createElement('button');
+                btn.textContent = '确定';
+                btn.style.padding = '1rem 3rem';
+                btn.style.fontSize = '1.1rem';
+                btn.style.border = 'none';
+                btn.style.borderRadius = '8px';
+                btn.style.cursor = 'pointer';
+                btn.style.background = 'linear-gradient(135deg, #e94560 0%, #c73e54 100%)';
+                btn.style.color = 'white';
+                btn.style.fontWeight = '500';
+                btn.style.boxShadow = '0 4px 15px rgba(233, 69, 96, 0.3)';
+                btn.style.transition = 'all 0.3s ease';
+                btn.style.display = 'block';
+                btn.style.margin = '0 auto';
+                btn.onmouseover = () => {
+                    btn.style.transform = 'translateY(-2px)';
+                    btn.style.boxShadow = '0 6px 20px rgba(233, 69, 96, 0.4)';
+                };
+                btn.onmouseout = () => {
+                    btn.style.transform = 'translateY(0)';
+                    btn.style.boxShadow = '0 4px 15px rgba(233, 69, 96, 0.3)';
+                };
+                btn.onclick = () => {
+                    const result = this.getRandomResult(event.results);
+                    this.showResult(container, result);
+                };
+                container.appendChild(btn);
+            },
+
+            getRandomResult(results) {
+                if (!results || results.length === 0) return { text: '（无结果）', effect: null };
+                const validResults = results.filter(r => r && r.text);
+                if (validResults.length === 0) return { text: '（无结果）', effect: null };
+                const r = validResults[Math.floor(Math.random() * validResults.length)];
+                return { text: r.text, effect: r.effect || null };
+            },
+
+            renderOptions(container, event) {
+                const optionsContainer = document.createElement('div');
+                optionsContainer.style.display = 'flex';
+                optionsContainer.style.flexDirection = 'column';
+                optionsContainer.style.gap = '0.75rem';
+                optionsContainer.style.alignItems = 'center';
+
+                event.options.forEach(option => {
+                    const btn = document.createElement('button');
+                    btn.textContent = option.text;
+                    btn.style.padding = '1rem 2rem';
+                    btn.style.fontSize = '1rem';
+                    btn.style.border = '1px solid #444';
+                    btn.style.borderRadius = '8px';
+                    btn.style.background = 'transparent';
+                    btn.style.color = '#e8e8e8';
+                    btn.style.cursor = 'pointer';
+                    btn.style.transition = 'all 0.3s ease';
+                    btn.style.textAlign = 'center';
+                    btn.style.minWidth = '200px';
+
+                    btn.onmouseover = () => {
+                        btn.style.borderColor = '#e94560';
+                        btn.style.background = 'rgba(233, 69, 96, 0.1)';
+                    };
+                    btn.onmouseout = () => {
+                        btn.style.borderColor = '#444';
+                        btn.style.background = 'transparent';
+                    };
+                    btn.onclick = () => {
+                        const result = this.getRandomResult(option.results);
+                        this.showResult(container, result);
+                    };
+
+                    optionsContainer.appendChild(btn);
+                });
+
+                container.appendChild(optionsContainer);
+            },
+
+            renderResult(container, result) {
+                this.showResult(container, result);
+            },
+
+            showResult(container, result) {
+                container.innerHTML = '';
+
+                this.applyEffect(result.effect);
+
+                const resultBox = document.createElement('div');
+                resultBox.style.background = 'rgba(233, 69, 96, 0.1)';
+                resultBox.style.border = '1px solid #e94560';
+                resultBox.style.borderRadius = '8px';
+                resultBox.style.padding = '1.5rem';
+                resultBox.style.marginBottom = '2rem';
+
+                const resultTitle = document.createElement('div');
+                resultTitle.textContent = '结果';
+                resultTitle.style.fontSize = '0.9rem';
+                resultTitle.style.color = '#e94560';
+                resultTitle.style.marginBottom = '0.5rem';
+
+                const resultText = document.createElement('p');
+                resultText.textContent = result.text.replace(/{name}/g, GameState.playerName);
+                resultText.style.fontSize = '1rem';
+                resultText.style.color = '#e8e8e8';
+                resultText.style.marginBottom = '0.5rem';
+
+                resultBox.appendChild(resultTitle);
+                resultBox.appendChild(resultText);
+
+                if (result.effect && result.effect['0'] !== undefined) {
+                    const healthChange = result.effect['0'];
+                    const healthInfo = document.createElement('p');
+                    const changeText = healthChange >= 0 ? '+' + healthChange : healthChange;
+                    healthInfo.textContent = '生命 ' + changeText;
+                    healthInfo.style.fontSize = '0.9rem';
+                    healthInfo.style.color = healthChange >= 0 ? '#4fc3f7' : '#e94560';
+                    healthInfo.style.marginTop = '0.5rem';
+                    healthInfo.style.transition = 'opacity 0.3s ease';
+                    resultBox.appendChild(healthInfo);
+                }
+
+                container.appendChild(resultBox);
+
+                if (GameState.health <= 0) {
+                    this.showDeathScreen();
+                    return;
+                }
+
+                const continueBtn = this.createButton('继续', () => {
+                    GameState.day += 1;
+                    GameState.currentEvent = this.getRandomEvent();
+                    this.showEventScreen();
+                });
+
+                container.appendChild(continueBtn);
+            },
+
+            showEndingScreen(type) {
+                this.clearScreen();
+                this.setBaseStyle();
+
+                const isDeath = type === 'death';
+                const images = isDeath
+                    ? ['images/death/death1.svg', 'images/death/death2.svg', 'images/death/death3.svg']
+                    : ['images/survival/survival1.svg', 'images/survival/survival2.svg', 'images/survival/survival3.svg'];
+                const randomImg = images[Math.floor(Math.random() * images.length)];
+
+                const container = document.createElement('div');
+                container.style.textAlign = 'center';
+                container.style.padding = '2rem';
+                container.style.maxWidth = '500px';
+                container.style.margin = '0 auto';
+                container.style.marginTop = '8vh';
+
+                // 结局图片
+                const img = document.createElement('img');
+                img.src = randomImg;
+                img.style.width = '100%';
+                img.style.maxWidth = '360px';
+                img.style.borderRadius = '12px';
+                img.style.marginBottom = '1.5rem';
+                img.style.opacity = '0';
+                img.style.transition = 'opacity 0.8s ease';
+                img.onload = () => { img.style.opacity = '1'; };
+
+                const title = document.createElement('h1');
+                title.textContent = isDeath ? '游戏结束' : '恭喜通关';
+                title.style.fontSize = '2.5rem';
+                title.style.color = isDeath ? '#e94560' : '#f0c040';
+                title.style.marginBottom = '0.5rem';
+
+                const reasonText = document.createElement('p');
+                reasonText.textContent = isDeath ? '你已死亡' : '你成功存活了100天！';
+                reasonText.style.fontSize = '1.2rem';
+                reasonText.style.color = '#888';
+                reasonText.style.marginBottom = '1.5rem';
+
+                const stats = document.createElement('div');
+                stats.style.fontSize = '1rem';
+                stats.style.color = '#aaa';
+                stats.style.marginBottom = '1.5rem';
+                stats.textContent = '存活天数: ' + GameState.day + '天';
+
+                container.appendChild(img);
+                container.appendChild(title);
+                container.appendChild(reasonText);
+                container.appendChild(stats);
+
+                // 存活结局显示隐藏属性汇总
+                if (!isDeath) {
+                    const attrSummary = document.createElement('div');
+                    attrSummary.style.margin = '0 auto 1.5rem';
+                    attrSummary.style.padding = '1rem';
+                    attrSummary.style.background = 'rgba(255,255,255,0.05)';
+                    attrSummary.style.borderRadius = '8px';
+                    attrSummary.style.maxWidth = '280px';
+                    attrSummary.style.textAlign = 'left';
+
+                    const attrTitle = document.createElement('div');
+                    attrTitle.textContent = '最终属性';
+                    attrTitle.style.fontSize = '0.85rem';
+                    attrTitle.style.color = '#f0c040';
+                    attrTitle.style.marginBottom = '0.5rem';
+                    attrTitle.style.textAlign = 'center';
+                    attrSummary.appendChild(attrTitle);
+
+                    AttrDefs.filter(a => a.hidden).forEach(a => {
+                        const row = document.createElement('div');
+                        row.style.display = 'flex';
+                        row.style.justifyContent = 'space-between';
+                        row.style.padding = '0.25rem 0.5rem';
+                        const label = document.createElement('span');
+                        label.textContent = a.name;
+                        label.style.color = '#aaa';
+                        label.style.fontSize = '0.85rem';
+                        const val = GameState.attrs[a.key] || 0;
+                        const value = document.createElement('span');
+                        value.textContent = val;
+                        value.style.color = val > 0 ? '#6c6' : val < 0 ? '#c66' : '#888';
+                        value.style.fontSize = '0.85rem';
+                        value.style.fontWeight = 'bold';
+                        row.appendChild(label);
+                        row.appendChild(value);
+                        attrSummary.appendChild(row);
+                    });
+
+                    container.appendChild(attrSummary);
+                }
+
+                const restartBtn = document.createElement('button');
+                restartBtn.textContent = '重新开始';
+                restartBtn.style.padding = '1rem 2rem';
+                restartBtn.style.fontSize = '1.1rem';
+                restartBtn.style.border = 'none';
+                restartBtn.style.borderRadius = '8px';
+                restartBtn.style.cursor = 'pointer';
+                restartBtn.style.background = isDeath
+                    ? 'linear-gradient(135deg, #e94560 0%, #c73e54 100%)'
+                    : 'linear-gradient(135deg, #f0c040 0%, #d4a030 100%)';
+                restartBtn.style.color = isDeath ? 'white' : '#1a1a2e';
+                restartBtn.style.fontWeight = '500';
+                restartBtn.onclick = () => this.startGame();
+
+                container.appendChild(restartBtn);
+
+                document.body.appendChild(container);
+            },
+
+            showDeathScreen() {
+                this.showEndingScreen('death');
+            },
+
+            showSurvivalScreen() {
+                this.showEndingScreen('survival');
+            },
+
+            getRandomEvent() {
+                const index = Math.floor(Math.random() * EventData.length);
+                return EventData[index];
+            }
+        };
+
+        loadEvents();
+    </script>
+</body>
+</html>

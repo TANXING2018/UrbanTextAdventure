@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" style="stop-color:#2e1a1a"/>
+      <stop offset="100%" style="stop-color:#150a0a"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <circle cx="200" cy="110" r="40" fill="none" stroke="#e94560" stroke-width="2" opacity="0.6"/>
+  <line x1="172" y1="82" x2="228" y2="138" stroke="#e94560" stroke-width="2" opacity="0.6"/>
+  <text x="200" y="190" text-anchor="middle" font-size="18" fill="#888" font-family="sans-serif">街头的寒风带走了最后一丝温暖</text>
+  <text x="200" y="220" text-anchor="middle" font-size="14" fill="#555" font-family="sans-serif">你的故事到此结束</text>
+</svg>

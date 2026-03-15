@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" style="stop-color:#2e2a1a"/>
+      <stop offset="100%" style="stop-color:#1a1a0a"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <text x="200" y="110" text-anchor="middle" font-size="56" fill="#f0c040" font-family="serif">★</text>
+  <text x="200" y="170" text-anchor="middle" font-size="20" fill="#ddb840" font-family="sans-serif">你活了下来</text>
+  <text x="200" y="205" text-anchor="middle" font-size="14" fill="#888" font-family="sans-serif">在这片陌生的土地上站稳了脚跟</text>
+</svg>
