@@ -23,6 +23,14 @@ UserSettings/
 *.opendb
 *.VC.db
 
+# Node
+node_modules/
+
+# 工具配置
+.claude/
+.gemini/
+.opencode/
+
 # 系统文件
 .DS_Store
 Thumbs.db
